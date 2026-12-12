@@ -4,7 +4,8 @@ Kellen Sharpe, EBIO 4410, CU Boulder, Fall 2026
 
 Do colleges with better-paid faculty produce higher-earning graduates, or do earnings mostly reflect how wealthy the students already were? I tested this using federal data on 2,585 U.S. four-year colleges.
 
-unnamed-chunk-14-1.png
+<img width="1600" height="1200" alt="Figure4" src="https://github.com/user-attachments/assets/7c140462-961b-4ccb-b173-2603f380883d" />
+
 
 **KEY FINDINGS**
 - Faculty salary was the stronger predictor. A one-SD increase in faculty salary (about $28,300) predicted 15.8% higher graduate earnings, almost twice the 8.6% predicted by a one-SD increase in student family income (about $23,200).
