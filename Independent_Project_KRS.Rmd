@@ -1,0 +1,252 @@
+---
+output: github_document
+title: "Independent_Project_KRS"
+date: "2026-12-08"
+---
+
+```{r setup, include = FALSE}
+#helps with all the annoying messages when I was knitting and checking things
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+
+```{r, eval = FALSE}
+#packages
+install.packages("lme4")
+install.packages("lmerTest")
+install.packages("performance")
+install.packages("see")
+install.packages("ggplot2")
+```
+
+
+```{r}
+#libraries
+library(lme4)
+library(lmerTest)
+library(performance)
+library(see)
+library(ggplot2)
+```
+
+```{r}
+#clean data
+college <- read.csv("CollegeData_clean.csv")
+
+four <- subset(college, CCSIZSET >= 6 & CCSIZSET <= 17)
+four <- subset(four, DISTANCEONLY == 0)
+four <- subset(four, REGION != 0)
+
+#how many stevens-henager campuses get removed
+sum(substr(four$Name, 1, 15) == "Stevens-Henager")
+
+four <- subset(four, substr(Name, 1, 15) != "Stevens-Henager")
+four <- subset(four, !is.na(MD_EARN_WNE_P10))
+four <- subset(four, !is.na(AVGFACSAL))
+four <- subset(four, !is.na(MD_FAMINC))
+
+#how many schools report $0 fam income
+sum(four$MD_FAMINC == 0)
+
+four <- subset(four, MD_FAMINC > 0)
+
+four$REGION <- factor(four$REGION)
+four$fac_k    <- four$AVGFACSAL * 12 / 1000  
+four$inc_k    <- four$MD_FAMINC / 1000        
+four$log_earn <- log(four$MD_EARN_WNE_P10)
+
+nrow(four)
+str(four)
+
+write.csv(four, "College_clean.csv", row.names = FALSE)
+```
+
+
+```{r}
+# 2. Data exploration 
+
+#schools per region
+table(four$REGION)
+
+#summaries of response and predictors
+summary(four$MD_EARN_WNE_P10)
+summary(four$fac_k)
+summary(four$inc_k)
+
+#median earnings in each region
+aggregate(MD_EARN_WNE_P10 ~ REGION, data = four, FUN = median)
+
+#correlation between two predictors
+cor(four$fac_k, four$inc_k)
+
+#highest earnings schools upper tail
+head(four[order(-four$MD_EARN_WNE_P10), c("Name", "MD_EARN_WNE_P10")], 10)
+
+#percent of schools missing SAT
+mean(is.na(four$SAT_AVG))
+```
+
+
+```{r}
+#figure 1 - raw earnings right skew log more normal
+par(mfrow = c(1, 2))
+hist(four$MD_EARN_WNE_P10, breaks = 40, col = "orchid", border = "darkred",
+     main = "Median earnings", xlab = "Earnings 10 yrs after entry (USD)")
+
+hist(four$log_earn, breaks = 40, col = "lightgreen", border = "forestgreen",
+     main = "Log median earnings", xlab = "log earnings")
+par(mfrow = c(1, 1))
+
+```
+
+```{r}
+#response vs each predictor
+
+par(mfrow = c(1, 2))
+plot(log_earn ~ fac_k, data = four, pch = 16, cex = 0.5,
+     xlab = "Annual faculty salary ($1000s)",
+     ylab = "Log earnings")
+
+plot(log_earn ~ inc_k, data = four, pch = 16, cex = 0.5,
+     xlab = "Median family income ($1000s)",
+     ylab = "Log earnings")
+par(mfrow = c(1, 1))
+```
+
+```{r}
+#earnings by region
+
+#figure 2
+par(mar = c(8, 7, 2, 1))
+boxplot(MD_EARN_WNE_P10 ~ REGION, data = four, log = "y", yaxt = "n", names = c("New England", "Mid East", "Great Lakes", "Plains", "Southeast", "Southwest", "Rocky Mtns", "Far West", "Outlying Areas"), 
+        las = 2, xlab = "", 
+        ylab = "", col = "lightblue", border = "steelblue")
+#dollar labels
+axis(2, at = c(20000, 50000, 100000), labels = c("$20,000", "$50,000", "$100,000"), las = 1)
+title(ylab = "Median earnings (log scale)", line = 5)
+par(mar = c(5, 4, 4, 2))
+
+```
+
+```{r}
+# 3. Main model (H1 and H2)
+
+m1 <- lmer(log_earn ~ fac_k + inc_k + (1 | REGION), data = four)
+summary(m1)
+
+#remaing variation due to region
+0.01206 / (0.01206 + 0.03584)
+
+#slopes from model
+fac_slope <- 0.005202
+inc_slope <- 0.003543
+
+#percent change in earnings for every $10k increase
+(exp(fac_slope * 10) - 1) * 100
+(exp(inc_slope * 10) - 1) * 100
+
+#predictor spread
+sd(four$fac_k)
+sd(four$inc_k)
+
+#percent change in earnings for a 1 sd increase
+(exp(fac_slope * sd(four$fac_k)) - 1) * 100
+(exp(inc_slope * sd(four$inc_k)) - 1) * 100
+
+#how much variation model explains 
+r2(m1)
+```
+
+```{r, fig.width = 10, fig.height = 12}
+# 4. Model checks
+#figure 3
+check_model(m1)
+
+#schools with most extreme residuals
+four$resid <- resid(m1)
+head(four[order(-abs(four$resid)), c("Name", "MD_EARN_WNE_P10", "resid")], 15)
+```
+
+```{r}
+# check collinearity, normality, singularity
+
+check_collinearity(m1)
+check_normality(m1)
+check_singularity(m1)
+
+```
+
+```{r}
+# 5. Interaction Model
+
+#Fit both models with REML false
+m1_ml <- lmer(log_earn ~ fac_k + inc_k + (1 | REGION), data = four, REML = FALSE)
+
+m2_ml <- lmer(log_earn ~ fac_k * inc_k + (1 | REGION), data = four, REML = FALSE)
+
+#test whether adding interaction makes the model better
+anova(m1_ml, m2_ml)
+
+summary(m2_ml)
+
+#faculty salary effect at low vs high income
+fac_slope2 <- 0.005914
+int_slope <- -0.00001828
+
+quantile(four$inc_k, c(0.25, 0.75))
+
+(exp((fac_slope2 + int_slope * 20.2955) * 10) - 1) * 100
+(exp((fac_slope2 + int_slope * 54.5980) * 10) - 1) * 100
+```
+
+```{r, fig.width = 10, fig.height = 12}
+# Figure 4. interaction model diagnostics
+check_model(m2_ml)
+check_normality(m2_ml)
+```
+
+
+```{r}
+# 6. CU Boulder
+
+#find CU
+boulder <- subset(four, Name == "University of Colorado Boulder")
+
+#CU actual earnings
+boulder$MD_EARN_WNE_P10
+
+#CU predicted earnings from the model
+exp(predict(m1, newdata = boulder))
+
+#CU gap between actual and predicted earnings log scale
+cu_gap <- log(48100) - log(52315)
+cu_gap
+
+#$1000s of faculty salary gap is equal to
+cu_gap / 0.005202
+
+boulder$fac_k
+boulder$inc_k
+boulder$REGION
+```
+
+```{r}
+# 7. Other Figures
+
+#model predictions at median fam income
+pred <- data.frame(fac_k = 14:313, inc_k = median(four$inc_k))
+pred$earn <- exp(predict(m1, newdata = pred, re.form = NA))
+
+#Figure 5
+ggplot(four, aes(x = fac_k, y = MD_EARN_WNE_P10, color = inc_k)) +
+  geom_point(alpha = 0.6, size = 1) +
+  geom_smooth(method = "lm", color = "black") +
+  scale_y_log10(labels = scales::dollar) + 
+  scale_color_viridis_c(name = "Family income\n($1000s)") +
+  xlab("Average annual faculty salary ($1000s)") + 
+  ylab("Median earnings 10 years after entry (log scale)") + 
+  geom_line(data = pred, aes(x = fac_k, y = earn), color = "red", 
+  linewidth = 1, inherit.aes = FALSE) + 
+  theme_classic()
+
+```
